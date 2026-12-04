@@ -84,8 +84,8 @@ def run_crew(search_id: str, params: SearchParams, website_summary: str = "") ->
         plan_text = (
             f"Brief (the user is a freelancer looking for work):\n{brief}\n\n"
             "Write 8 to 12 Google X-ray queries across the requested `sources`:\n"
-            "- jobs: LinkedIn job listings. Start with site:linkedin.com/jobs/view and add the skills or "
-            "job titles plus freelance / contract / remote wording. Prefer listings showing they are still "
+            "- jobs: LinkedIn job listings posted 1 to 14 days ago. Start with site:linkedin.com/jobs/view "
+            "and add the skills or job titles plus freelance / contract / remote wording. Prefer listings showing they are still "
             "accepting applications or actively hiring; exclude wording that says applications are closed.\n"
             "- posts: potential clients announcing they need help. Start with site:linkedin.com/posts and combine "
             "phrases like \"looking for\", \"hiring\", \"need\" with the skills; exclude posts where the author is "

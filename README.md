@@ -7,7 +7,7 @@ On first launch you choose who you are. The choice and your last inputs are reme
 ## Two modes
 
 **Freelancer.** Add your skills (and optionally the job titles you offer, locations, remote-only). Pick where to look:
-- **Job listings**: LinkedIn jobs matching your skills. Each gets a hiring contact at the company (name, title, email, phone).
+- **Job listings**: LinkedIn jobs matching your skills and dated 1–14 days ago. Listings without a usable date are excluded. Each gets a hiring contact at the company (name, title, email, phone).
 - **Hiring posts**: people posting that they need help. The contact is the post's author.
 - **Potential clients**: founders, CTOs, product heads and hiring managers who might need your skills.
 
@@ -24,7 +24,7 @@ On first launch you choose who you are. The choice and your last inputs are reme
 
 Results live in SQLite, not in the LLM context, so agents pass tiny arguments and runs stay cheap. If an agent skips a step, the backend falls back (default queries, keyword scoring), so a run always finishes. Job listings at the same company share one contact lookup.
 
-**Why not scrape LinkedIn directly?** Logging in or scraping breaks LinkedIn's Terms and gets accounts banned. This uses Google results for public URLs plus Hunter for contact lookups. Emails are never guessed.
+**Why not scrape LinkedIn directly?** Logging in or scraping breaks LinkedIn's Terms and gets accounts banned. This uses Google results for public URLs plus Hunter for contact lookups. Job freshness is based on the date Google reports for each result; emails are never guessed.
 
 ## Setup
 

@@ -8,6 +8,7 @@ LinkedIn's Terms and gets accounts banned). Instead it
 """
 import re
 import time
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -31,6 +32,15 @@ _OPEN_JOB_RE = re.compile(
     r"\b(?:accepting applications|actively hiring|apply now|easy apply)\b",
     re.I,
 )
+_JOB_QUERY_RE = re.compile(r"\blinkedin\.com/jobs/view\b", re.I)
+_DATE_OPERATOR_RE = re.compile(r"\b(?:after|before):\S+", re.I)
+_RELATIVE_DATE_RE = re.compile(
+    r"\b(?P<count>\d+|a|an)\s+(?P<unit>minute|hour|day|week|month|year)s?\s+ago\b",
+    re.I,
+)
+
+MIN_JOB_AGE_DAYS = 1
+MAX_JOB_AGE_DAYS = 14
 
 
 # ---------------------------------------------------------------- helpers
@@ -151,6 +161,67 @@ def _parse_applicant_count(text: str) -> str:
     return ""
 
 
+def _job_posted_age_days(value: Any, today: date) -> int | None:
+    if isinstance(value, datetime):
+        return (today - value.date()).days
+    if isinstance(value, date):
+        return (today - value).days
+    text = str(value or "").strip()
+    if not text:
+        return None
+
+    lowered = text.lower()
+    if re.search(r"\b(?:today|just now)\b", lowered):
+        return 0
+    if re.search(r"\byesterday\b", lowered):
+        return 1
+
+    relative = _RELATIVE_DATE_RE.search(lowered)
+    if relative:
+        count = 1 if relative.group("count") in {"a", "an"} else int(relative.group("count"))
+        unit = relative.group("unit").lower()
+        if unit == "minute":
+            return 0
+        if unit == "hour":
+            return count // 24
+        days_per_unit = {"day": 1, "week": 7, "month": 30, "year": 365}
+        return count * days_per_unit[unit]
+
+    date_patterns = (
+        (r"\b\d{4}-\d{2}-\d{2}\b", ("%Y-%m-%d",)),
+        (r"\b[A-Za-z]{3,9}\s+\d{1,2},\s+\d{4}\b", ("%b %d, %Y", "%B %d, %Y")),
+        (r"\b\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}\b", ("%d %b %Y", "%d %B %Y")),
+        (r"\b\d{1,2}/\d{1,2}/\d{4}\b", ("%m/%d/%Y",)),
+    )
+    for pattern, formats in date_patterns:
+        match = re.search(pattern, text)
+        if not match:
+            continue
+        for date_format in formats:
+            try:
+                posted_on = datetime.strptime(match.group(), date_format).date()
+            except ValueError:
+                continue
+            return (today - posted_on).days
+    return None
+
+
+def _job_age_is_in_range(item: dict[str, Any], today: date) -> bool:
+    age = _job_posted_age_days(item.get("date"), today)
+    if age is None:
+        age = _job_posted_age_days(item.get("snippet"), today)
+    return age is not None and MIN_JOB_AGE_DAYS <= age <= MAX_JOB_AGE_DAYS
+
+
+def _with_recent_job_date_range(query: str, today: date) -> str:
+    if not _JOB_QUERY_RE.search(query):
+        return query
+    query = _DATE_OPERATOR_RE.sub("", query)
+    query = re.sub(r"\s+", " ", query).strip()
+    after = today - timedelta(days=MAX_JOB_AGE_DAYS + 1)
+    return f"{query} after:{after.isoformat()} before:{today.isoformat()}"
+
+
 def _parse_post(raw: str, snippet: str, url: str) -> tuple[str, str, str]:
     """Return (author_name, text, author_profile_url) from a post search result."""
     t = (raw or "").strip()
@@ -167,6 +238,8 @@ def serper_search(query: str, page: int = 1, num: int = 10) -> list[dict[str, An
     """Run one Google query via Serper; return parsed LinkedIn candidates of any kind."""
     if not settings.serper_api_key:
         raise RuntimeError("SERPER_API_KEY is not set")
+    today = date.today()
+    query = _with_recent_job_date_range(query, today)
     r = _post(
         "https://google.serper.dev/search",
         headers={"X-API-KEY": settings.serper_api_key, "Content-Type": "application/json"},
@@ -191,6 +264,8 @@ def serper_search(query: str, page: int = 1, num: int = 10) -> list[dict[str, An
                 continue
             lead.update(full_name=name, title=title, company=company, location=_parse_location(snippet))
         elif kind == "job":
+            if not _job_age_is_in_range(item, today):
+                continue
             job_text = f"{raw_title}\n{snippet}"
             application_status = _job_application_status(job_text)
             if application_status == "closed":

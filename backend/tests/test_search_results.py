@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import Future
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -198,11 +199,13 @@ class SearchResultTests(unittest.TestCase):
                     "title": "Engineer - Acme | LinkedIn",
                     "link": "https://www.linkedin.com/jobs/view/engineer-1",
                     "snippet": "Actively hiring · 25 applicants · Location: Remote",
+                    "date": "2 days ago",
                 },
                 {
                     "title": "Designer - Example | LinkedIn",
                     "link": "https://www.linkedin.com/jobs/view/designer-2",
                     "snippet": "No longer accepting applications",
+                    "date": "2 days ago",
                 },
             ]
         }
@@ -213,6 +216,67 @@ class SearchResultTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["application_status"], "open")
         self.assertEqual(results[0]["applicant_count"], "25")
+
+    @patch("app.providers._post")
+    def test_job_results_are_limited_to_one_through_fourteen_days_old(self, post):
+        response = Mock()
+        response.json.return_value = {
+            "organic": [
+                {
+                    "title": "One-day role - Acme | LinkedIn",
+                    "link": "https://www.linkedin.com/jobs/view/one-day",
+                    "snippet": "Actively hiring",
+                    "date": "1 day ago",
+                },
+                {
+                    "title": "Two-week role - Acme | LinkedIn",
+                    "link": "https://www.linkedin.com/jobs/view/two-weeks",
+                    "snippet": "Actively hiring",
+                    "date": "14 days ago",
+                },
+                {
+                    "title": "Today role - Acme | LinkedIn",
+                    "link": "https://www.linkedin.com/jobs/view/today",
+                    "snippet": "Actively hiring",
+                    "date": "today",
+                },
+                {
+                    "title": "Old role - Acme | LinkedIn",
+                    "link": "https://www.linkedin.com/jobs/view/old",
+                    "snippet": "Actively hiring",
+                    "date": "15 days ago",
+                },
+                {
+                    "title": "Undated role - Acme | LinkedIn",
+                    "link": "https://www.linkedin.com/jobs/view/undated",
+                    "snippet": "Actively hiring",
+                },
+                {
+                    "title": "Snippet-dated role - Acme | LinkedIn",
+                    "link": "https://www.linkedin.com/jobs/view/snippet-dated",
+                    "snippet": "Posted 7 days ago · Actively hiring",
+                },
+            ]
+        }
+        post.return_value = response
+        today = date.today()
+        query = "site:linkedin.com/jobs/view engineer after:2020-01-01 before:2020-01-02"
+
+        with patch.object(providers.settings, "serper_api_key", "test-key"):
+            results = providers.serper_search(query)
+
+        self.assertEqual(
+            [lead["linkedin_url"] for lead in results],
+            [
+                "https://www.linkedin.com/jobs/view/one-day",
+                "https://www.linkedin.com/jobs/view/two-weeks",
+                "https://www.linkedin.com/jobs/view/snippet-dated",
+            ],
+        )
+        sent_query = post.call_args.kwargs["json"]["q"]
+        self.assertIn(f"after:{(today - timedelta(days=15)).isoformat()}", sent_query)
+        self.assertIn(f"before:{today.isoformat()}", sent_query)
+        self.assertNotIn("after:2020-01-01", sent_query)
 
     @patch("app.providers._get")
     def test_hunter_email_finder_accepts_linkedin_profile_url(self, get):
